@@ -1,0 +1,138 @@
+domain    = "hr_handbook_analyzer"
+description = "Analyze an employee handbook for gaps, contradictions, and compliance risks against a best-practice framework"
+main_pipe = "handbook_analysis"
+
+[concept.SectionAnalysis]
+description = "Analysis of a single handbook section"
+
+[concept.SectionAnalysis.structure]
+topic              = { type = "text", description = "Section topic (compensation, leave, conduct, benefits, safety, remote work, DEI, termination, grievance, etc.)", required = true }
+status             = { choices = ["comprehensive", "adequate", "thin", "missing", "contradictory"], description = "Coverage assessment", required = true }
+readability        = { choices = ["clear", "jargon-heavy", "ambiguous", "confusing"], description = "How readable the section is" }
+last_apparent_update = { type = "text", description = "Estimated last update based on dates or references in text" }
+missing_elements   = { type = "text", description = "Elements that best practice recommends but are missing" }
+legal_risk         = { choices = ["high", "medium", "low", "none"], description = "Legal risk from gaps in this section", required = true }
+
+[concept.Contradiction]
+description = "A contradiction found between two handbook sections"
+
+[concept.Contradiction.structure]
+section_a     = { type = "text", description = "First section and page reference", required = true }
+section_b     = { type = "text", description = "Second section and page reference", required = true }
+description   = { type = "text", description = "What the contradiction is — how the two sections conflict", required = true }
+severity      = { choices = ["critical", "moderate", "minor"], description = "How serious the contradiction is", required = true }
+
+[concept.HandbookAnalysisReport]
+description = "Complete handbook gap and consistency analysis report"
+
+[concept.HandbookAnalysisReport.structure]
+overall_health         = { choices = ["strong", "adequate", "needs update", "overhaul needed"], description = "Overall handbook health assessment", required = true }
+critical_contradictions = { type = "text", description = "Contradictions requiring immediate resolution", required = true }
+missing_sections       = { type = "text", description = "Missing sections that expose legal or operational risk", required = true }
+stale_sections         = { type = "text", description = "Sections that appear >2 years since last update" }
+readability_issues     = { type = "text", description = "Sections causing employee confusion" }
+prioritized_update_plan = { type = "text", description = "Prioritized plan for updating the handbook", required = true }
+executive_summary      = { type = "text", description = "Executive summary for the CHRO", required = true }
+
+# --- Pipes ---
+
+[pipe.handbook_analysis]
+type        = "PipeSequence"
+description = "Analyze an employee handbook for gaps, contradictions, and compliance risks"
+inputs      = { handbook = "Document", best_practice_framework = "Text" }
+output      = "HandbookAnalysisReport"
+steps = [
+    { pipe = "extract_handbook", result = "pages" },
+    { pipe = "analyze_sections", result = "section_analyses" },
+    { pipe = "detect_contradictions", result = "contradictions" },
+    { pipe = "compile_handbook_report", result = "report" },
+]
+
+[pipe.extract_handbook]
+type        = "PipeExtract"
+description = "Extract text from the employee handbook"
+inputs      = { handbook = "Document" }
+output      = "Page[]"
+model       = "@default-text-from-pdf"
+
+[pipe.analyze_sections]
+type        = "PipeLLM"
+description = "Analyze each section of the handbook against best practices"
+inputs      = { pages = "Page[]", best_practice_framework = "Text" }
+output      = "SectionAnalysis[]"
+model       = "$writing-factual"
+prompt      = """You are an HR policy expert analyzing an employee handbook section by section.
+
+For each identifiable section in the handbook:
+
+1. Identify the topic (compensation, leave, conduct, benefits, safety, remote work, DEI, termination, grievance, etc.).
+2. Assess coverage: comprehensive, adequate, thin, missing, or contradictory.
+3. Rate readability: clear, jargon-heavy, ambiguous, or confusing.
+4. Estimate when the section was last updated based on dates, references, or language.
+5. Note elements that the best-practice framework recommends but are missing from this section.
+6. Assess legal risk from gaps: high, medium, low, or none.
+
+Be thorough — check every major topic area from the best-practice framework, even if the handbook does not have a corresponding section (mark those as "missing").
+
+--- BEST-PRACTICE FRAMEWORK ---
+@best_practice_framework
+
+--- HANDBOOK CONTENT ---
+@pages"""
+
+[pipe.detect_contradictions]
+type        = "PipeLLM"
+description = "Cross-reference handbook sections to find contradicting policies"
+inputs      = { pages = "Page[]", section_analyses = "SectionAnalysis[]" }
+output      = "Contradiction[]"
+model       = "$writing-factual"
+prompt      = """You are a compliance analyst performing contradiction detection across an employee handbook.
+
+Using the section analyses as a guide, carefully cross-reference the full handbook text to find contradictions — places where two sections say different things about the same topic.
+
+Common contradiction patterns:
+- PTO accrual rates stated differently in different sections
+- Termination notice periods that conflict between policies
+- Benefits eligibility criteria that vary across sections
+- Reporting procedures described differently for the same issue
+- Remote work rules that contradict in-office requirements
+
+For each contradiction found:
+1. Identify the two sections with page references
+2. Describe exactly how they conflict
+3. Rate severity: critical (could cause legal issues), moderate (causes employee confusion), or minor (cosmetic inconsistency)
+
+If no contradictions are found, return an empty list.
+
+--- SECTION ANALYSES ---
+@section_analyses
+
+--- FULL HANDBOOK ---
+@pages"""
+
+[pipe.compile_handbook_report]
+type        = "PipeLLM"
+description = "Compile section analyses and contradictions into a final handbook report"
+inputs      = { section_analyses = "SectionAnalysis[]", contradictions = "Contradiction[]", best_practice_framework = "Text" }
+output      = "HandbookAnalysisReport"
+model       = "$writing-factual"
+prompt      = """You are the CHRO's advisor compiling a handbook analysis report.
+
+Synthesize the section analyses and contradiction findings:
+
+1. Assess overall handbook health: strong, adequate, needs update, or overhaul needed.
+2. List critical contradictions that need immediate resolution.
+3. List missing sections that expose the organization to legal or operational risk.
+4. Identify stale sections (>2 years since apparent update).
+5. Flag readability issues that cause employee confusion.
+6. Create a prioritized update plan: most critical items first, organized by effort level.
+7. Write an executive summary for the CHRO with the bottom line and top 3 actions.
+
+--- BEST-PRACTICE FRAMEWORK ---
+@best_practice_framework
+
+--- SECTION ANALYSES ---
+@section_analyses
+
+--- CONTRADICTIONS ---
+@contradictions"""

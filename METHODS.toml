@@ -1,0 +1,12 @@
+[package]
+name = "hr_handbook_analyzer"
+address = "github.com/RobinHrt/mthds-hr-handbook-analyzer"
+display_name = "HR Handbook Analyzer"
+version = "1.0.0"
+description = "Analyze employee handbook for gaps, contradictions, and compliance risks"
+license = "MIT"
+mthds_version = ">=1.0.0"
+main_pipe = "handbook_analysis"
+
+[exports.hr_handbook_analyzer]
+pipes = ["handbook_analysis", "extract_handbook", "analyze_sections", "detect_contradictions", "compile_handbook_report"]

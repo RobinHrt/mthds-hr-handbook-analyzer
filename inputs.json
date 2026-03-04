@@ -1,0 +1,14 @@
+{
+  "handbook": {
+    "concept": "native.Document",
+    "content": {
+      "url": "/path/to/employee_handbook.pdf"
+    }
+  },
+  "best_practice_framework": {
+    "concept": "native.Text",
+    "content": {
+      "text": "text_value"
+    }
+  }
+}
